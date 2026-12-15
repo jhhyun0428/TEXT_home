@@ -39,8 +39,13 @@ service cloud.firestore {
         'posts', 'guestbook', 'characters', 'relations', 'gallery', 'roadview',
         'trpg_logs', 'trpg_log_bodies', 'trpg_chars', 'dotori', 'playlog', 'rp_rooms', 'threads',
         'diary', 'memos', 'commissions', 'applicants', 'moods', 'comments', 'qa_answers', 'rp_messages',
-        'notifications', 'push_subs'
+        'notifications', 'push_subs', 'qna'
       ];
+    }
+
+    // QnA 모음은 관리자만 쓴다 — 아래 공통 쓰기 규칙에 덧붙여 거른다
+    function adminOnlyOk(name) {
+      return name != 'qna' || isAdmin();
     }
 
     // ── 소유자(관리자) 지정 — 아직 없을 때 딱 한 번 ──────────────
@@ -76,7 +81,7 @@ service cloud.firestore {
       // 쓰기: 로그인 회원 — 방명록·댓글은 비로그인 방문자도 남길 수 있음(닉네임+비밀번호 방식)
       // notifications: 손님 댓글·방명록이 관리자에게 알림을 남길 수 있어야 한다 (v2.0) —
       // 행 주인(authorId)은 받는 사람이라 읽기·수정·삭제는 받는 사람·관리자만 (아래 공통 규칙)
-      allow create: if isContent(coll) && (signedIn() || coll in ['guestbook', 'comments', 'notifications']);
+      allow create: if isContent(coll) && adminOnlyOk(coll) && (signedIn() || coll in ['guestbook', 'comments', 'notifications']);
 
       // 수정·삭제: 작성자 본인 · 편집 권한을 받은 회원 · 관리자
       // 댓글은 글과 따로 저장되므로(v2.0) 댓글을 달 때 글을 수정할 필요가 없다 —
@@ -87,6 +92,7 @@ service cloud.firestore {
       // 규칙에서 훑을 수 없어, 저장할 때 회원 id만 뽑아 둔 평평한 배열을 본다.
       allow update, delete: if isContent(coll)
         && signedIn()
+        && adminOnlyOk(coll)
         && (resource.data.authorId == request.auth.uid
             || isAdmin()
             || (resource.data.keys().hasAny(['editorIds'])

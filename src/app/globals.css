@@ -1811,3 +1811,100 @@ body.edit-on .main-grid.gridlines .wgt{outline-offset:0}
 .up-busy{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);z-index:121;display:flex;align-items:center;gap:9px;padding:10px 18px;border-radius:999px;background:var(--dd-bg);color:var(--dd-fg);font-size:calc(12.5px*var(--fs,1));box-shadow:0 10px 30px rgba(0,0,0,.3);border:1px solid var(--line-dark);backdrop-filter:blur(8px)}
 .up-spin{width:12px;height:12px;border-radius:50%;border:2px solid var(--line-dark);border-top-color:var(--accent);animation:upSpin .7s linear infinite;flex-shrink:0}
 @keyframes upSpin{to{transform:rotate(360deg)}}
+
+/* ── QnA 모음 (/qna) — Twine SugarCube 기본 화면을 따른다. 홈 테마와 무관하게 늘 어두운 상자 ── */
+.qna-page{max-width:1240px}
+.qna-sc{--qa-bg:#111;--qa-bar:#222;--qa-line:#444;--qa-fg:#eee;--qa-link:#68d;--qa-link-hv:#8af;
+  display:grid;grid-template-columns:15.5em 1fr;min-height:70vh;background:var(--qa-bg);color:var(--qa-fg);
+  border-radius:var(--radius);overflow:hidden;box-shadow:var(--sh-md);
+  font-family:"Helvetica Neue",Helvetica,Arial,var(--sans-base);font-size:16px;line-height:1.75;transition:grid-template-columns .2s ease-in}
+.qna-sc.stowed{grid-template-columns:2.6em 1fr}
+.qna-sc a{color:var(--qa-link);text-decoration:none;cursor:var(--cur-pointer,pointer)}
+.qna-sc a:hover{color:var(--qa-link-hv);text-decoration:underline}
+.qna-sc input,.qna-sc textarea{color:var(--qa-fg);background:transparent;border:1px solid var(--qa-line);padding:.35em .5em;font:inherit;font-size:.9em;line-height:1.5;border-radius:0;width:100%;box-sizing:border-box}
+.qna-sc input:focus,.qna-sc textarea:focus{background:#333;border-color:#eee;outline:none}
+.qna-sc input[type=file]{border:0;padding:0}
+.qna-sc button{font:inherit;font-size:.85em;line-height:1.2;color:#eee;background:#35a;border:1px solid #57c;padding:.4em .7em;cursor:var(--cur-pointer,pointer)}
+.qna-sc button:hover{background:#57c;border-color:#79e}
+.qna-sc button:disabled{background:#333;border-color:#444;color:#777;cursor:default}
+
+.qna-bar{background:var(--qa-bar);border-right:1px solid var(--qa-line);position:relative;min-width:0}
+.qna-tray{display:flex;gap:.25em;padding:.3em}
+.qna-tray button{background:transparent;border-color:var(--qa-line);font-size:1.05em;padding:.15em .45em}
+.qna-tray button:hover{background:#333;border-color:#eee}
+.qna-tray .qna-toggle{margin-left:auto}
+.qna-sc.stowed .qna-tray button:not(.qna-toggle),.qna-sc.stowed .qna-bar-body{display:none}
+.qna-bar-body{padding:0 1.2em 1.5em;position:sticky;top:0}
+.qna-title{text-align:center;font-size:1.6em;font-weight:700;margin:.6em 0}
+.qna-title a{color:#eee}
+.qna-caption{text-align:center;color:#ccc;margin:.8em 0;font-size:.95em}
+.qna-jump{display:flex;gap:.3em;margin-top:.4em}
+.qna-jump button{white-space:nowrap}
+.qna-search{margin:.6em 0}
+.qna-menu{list-style:none;margin:1em 0 0;padding:0;border:1px solid var(--qa-line)}
+.qna-menu li+li{border-top:1px solid var(--qa-line)}
+.qna-menu a{display:block;padding:.2em .75em;color:#eee !important;text-transform:uppercase}
+.qna-menu a:hover,.qna-menu a.on{background:#333;text-decoration:none !important}
+.qna-menu a.on{color:var(--qa-link-hv) !important}
+
+.qna-passage{padding:2em 2.5em 3em;min-width:0;max-width:56em;animation:fade .4s ease-in}
+.qna-passage h1{font-size:1.6em;margin:0 0 .5em;line-height:1.3}
+.qna-passage h2{font-size:1.2em;margin:1.4em 0 .4em}
+.qna-passage code{background:#222;padding:0 .3em}
+.qna-muted{color:#999;font-size:.9em}
+
+/* 질문(Q) · 답변(A) 구분 */
+.qna-msg{margin:1em 0 1.4em;padding:.8em 1em;border-left:4px solid}
+.qna-msg.is-q{border-color:#555;background:#181818;color:#bbb}
+.qna-msg.is-q .qna-name{color:#ddd}
+.qna-msg.is-a{border-color:#b37ae6;background:#1f1828;color:#eadcff}
+.qna-msg.is-a .qna-name{color:#d4a8ff}
+.qna-who{display:flex;align-items:center;flex-wrap:wrap;gap:.5em;font-weight:700}
+.qna-badge{display:inline-block;min-width:1.6em;text-align:center;border-radius:3px;font-size:.8em;line-height:1.6;color:#111;background:#999}
+.is-a .qna-badge{background:#b37ae6}
+.qna-time{font-weight:400;color:#888;font-size:.85em}
+.qna-src{font-weight:400;font-size:.8em}
+.qna-body{margin-top:.5em;overflow-wrap:anywhere}
+.qna-quote{display:block;color:#8a8;border-left:3px solid #4a4;padding-left:.6em}
+
+.qna-tags{display:inline-flex;flex-wrap:wrap;gap:.3em;margin:.2em 0}
+.qna-toc-row .qna-tags{margin-left:.8em}
+.qna-sc a.qna-tag{font-size:.78em;line-height:1.6;padding:0 .55em;border:1px solid #446;border-radius:1em;color:#9bd;background:#1a1d26}
+.qna-sc a.qna-tag:hover{border-color:#8af;color:#bdf;text-decoration:none}
+.qna-toc{list-style:none;padding:0}
+.qna-toc-row{margin:.15em 0}
+.qna-cols{columns:3 9em}
+.qna-result{margin:0 0 1em}
+.qna-snip{color:#bbb;font-size:.95em}
+.qna-snip mark{background:#553;color:#ffe}
+.qna-nav{display:flex;justify-content:space-between;gap:1em;margin-top:2em;padding-top:1em;border-top:1px solid #333}
+.qna-nav-mid{flex:1;text-align:center}
+
+/* 관리자 */
+.qna-admin-bar{display:flex;flex-wrap:wrap;gap:.4em;margin:1em 0;padding-top:.8em;border-top:1px dashed #333}
+.qna-sc .qna-btn{display:inline-block;font-size:.85em;line-height:1.2;padding:.4em .7em;color:#eee;background:#35a;border:1px solid #57c}
+.qna-sc .qna-btn.ghost{background:transparent;border-color:var(--qa-line)}
+.qna-sc .qna-btn.ghost:hover{background:#333;border-color:#eee;text-decoration:none}
+.qna-sc .qna-btn.danger{background:transparent;border-color:#844;color:#e99}
+.qna-sc .qna-btn.danger:hover{background:#422}
+.qna-editor{display:flex;flex-direction:column;gap:.8em;align-items:flex-start}
+.qna-edit-msg{width:100%;padding:.6em .8em;border-left:4px solid #555;background:#181818}
+.qna-edit-msg.is-a{border-color:#b37ae6;background:#1f1828}
+.qna-edit-row{display:flex;gap:.4em;align-items:center;margin-bottom:.4em;width:100%}
+.qna-edit-row b{white-space:nowrap;font-size:.9em}
+.qna-edit-row input{flex:1;min-width:0}
+.qna-edit-tags{width:100%;font-size:.9em}
+.qna-edit-actions{display:flex;gap:.4em;flex-wrap:wrap;margin-top:.4em}
+.qna-paste{margin:.5em 0;font-family:Consolas,"D2Coding",monospace}
+.qna-box{border:1px solid var(--qa-line);padding:.6em 1em;margin:.6em 0}
+.qna-admin-list{list-style:none;padding:0}
+.qna-admin-list li{display:flex;gap:.4em;align-items:center;margin:.3em 0}
+.qna-admin-list input{flex:1;min-width:0}
+
+@media (max-width:760px){
+  .qna-sc,.qna-sc.stowed{grid-template-columns:1fr}
+  .qna-bar{border-right:0;border-bottom:1px solid var(--qa-line)}
+  .qna-bar-body{position:static}
+  .qna-passage{padding:1.2em 1.1em 2em}
+  .qna-admin-list li{flex-wrap:wrap}
+}

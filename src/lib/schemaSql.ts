@@ -119,7 +119,8 @@ declare content_tables text[] := array[
   'qa_answers',   -- 자관 문답 답변 (v2.0 — 같은 이유로 자관 안이 아니라 자기 행으로)
   'rp_messages',  -- 역극 발화 (v2.0 — 같은 이유로 방 안이 아니라 자기 행으로)
   'notifications', -- 알림 (v2.0 — 기기 보관이던 것을 서버로: 받은 사람 계정으로 어느 기기에서나)
-  'push_subs'     -- 웹푸시 기기 구독 (자놀 이식 — 회원마다 기기별 한 문서, 공개범위 member)
+  'push_subs',    -- 웹푸시 기기 구독 (자놀 이식 — 회원마다 기기별 한 문서, 공개범위 member)
+  'qna'           -- QnA 모음 (질문+답변 한 묶음 = 한 행. 쓰기는 관리자만 — 아래 별도 정책)
 ];
 begin
   foreach t in array content_tables loop
@@ -180,6 +181,15 @@ create policy "insert" on public.guestbook for insert with check (true);
 -- 수정·삭제는 위 공통 정책 그대로: 작성자 본인 또는 관리자.
 drop policy if exists "insert" on public.comments;
 create policy "insert" on public.comments for insert with check (true);
+
+-- QnA 모음은 관리자만 쓰고 고친다 — 공통 정책은 로그인 회원 누구나 새 행을 만들 수 있게 열려 있다.
+-- 읽기는 공통 정책 그대로(전체공개 / 메뉴 공개범위에 따라 좁혀 저장).
+drop policy if exists "insert" on public.qna;
+create policy "insert" on public.qna for insert to authenticated with check (public.is_admin());
+drop policy if exists "update" on public.qna;
+create policy "update" on public.qna for update to authenticated using (public.is_admin());
+drop policy if exists "delete" on public.qna;
+create policy "delete" on public.qna for delete to authenticated using (public.is_admin());
 
 -- 알림도 비로그인 방문자가 만들 수 있다 (v2.0) — 손님 댓글·방명록이 관리자에게 알림을 남겨야 하므로.
 -- 행의 주인(author_id)은 받는 사람이라, 읽기·수정·삭제는 받는 사람과 관리자만 (공통 정책 그대로).

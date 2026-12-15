@@ -125,6 +125,8 @@ export const COLLECTION_OF: Record<string, string> = {
   // 알림 — 기기 보관이던 것을 서버로 (v2.0 포크 제보 「알림이 안 와요」).
   // 행 주인(authorId)을 받는 사람으로 적어, 받는 사람 계정이 어느 기기에서나 받아 간다
   'ohome.notif.v1': 'notifications',
+  // QnA 모음 — 질문+답변 한 묶음이 한 문서. 쓰기는 관리자만 (규칙에서 따로 막는다)
+  'ohome.qna.v1': 'qna',
 };
 
 export const CONTENT_COLLECTIONS = Object.values(COLLECTION_OF);
