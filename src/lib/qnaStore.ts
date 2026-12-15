@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useLocalList, newId } from './postStore';
 import { getSetting, setSetting, onSettingChange } from './settingStore';
+import { backend } from './backend';
 
 export const QNA_KEY = 'ohome.qna.v1';
 export const QNA_META_KEY = 'ohome.qnameta.v1';
@@ -174,7 +175,12 @@ export const blankItem = (version: string): QnaItem =>
 type FeedEntry = any;
 
 async function feed(url: string): Promise<any> {
-  const res = await fetch(`/api/blogfeed?u=${encodeURIComponent(url)}`, { cache: 'no-store' });
+  // 관리자 전용 통로 — 로그인 토큰을 실어 보낸다 (브라우저 저장 모드면 토큰 없이)
+  const token = await backend()?.authToken();
+  const res = await fetch(`/api/blogfeed?u=${encodeURIComponent(url)}`, {
+    cache: 'no-store', headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (res.status === 401) throw new Error('관리자로 로그인해야 가져올 수 있습니다');
   if (!res.ok) throw new Error('블로그에서 읽어 오지 못했습니다 — 주소를 확인하거나 잠시 뒤 다시 해 주세요');
   return (await res.json()).feed;
 }
