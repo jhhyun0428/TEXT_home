@@ -1908,3 +1908,15 @@ body.edit-on .main-grid.gridlines .wgt{outline-offset:0}
   .qna-passage{padding:1.2em 1.1em 2em}
   .qna-admin-list li{flex-wrap:wrap}
 }
+
+/* QnA 단독 화면 — /qna 에서는 홈의 상단 메뉴·BGM 바를 숨기고 QnA 상자가 화면을 채운다 */
+body.qna-solo{background:#111}
+body.qna-solo .topbar,body.qna-solo .bgm{display:none !important}
+body.qna-solo #appMain{scrollbar-color:#444 transparent}
+body.qna-solo .qna-page{max-width:none;padding:0;margin:0;animation:none}
+body.qna-solo .qna-sc{min-height:100vh;min-height:100dvh;border-radius:0;box-shadow:none}
+.qna-login{display:flex;align-items:center;justify-content:space-between;gap:.5em;margin-top:1.2em}
+.qna-login-form{display:flex;flex-direction:column;gap:.4em;margin-top:1.2em}
+.qna-login-err{color:#e99;font-size:.85em}
+.qna-details{margin:.8em 0;font-size:.95em}
+.qna-details summary{cursor:var(--cur-pointer,pointer);color:#aaa}

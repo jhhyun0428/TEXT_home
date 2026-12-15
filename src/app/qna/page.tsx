@@ -13,13 +13,16 @@
  *   /qna?view=admin          관리 (가져오기·버전·캐릭터 목록) — 관리자만
  *
  * 관리자는 각 QnA 화면에서 바로 고치고, 순서를 옮기고, 지우고, 다음 QnA를 새로 만든다.
+ *
+ * 이 페이지에서는 홈의 상단 메뉴·BGM 바를 숨기고 QnA 상자만 화면 가득 보인다 (body.qna-solo).
+ * 로그인도 홈 화면으로 나가지 않게 사이드바 맨 아래에서 바로 한다.
  */
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import {
   useQnaList, useQnaMeta, parseCharacters, autoTags, parseExtract, makeItem, blankItem,
-  isAnswerer, type QnaItem, type QnaMsg, type ParsedExtract,
+  isAnswerer, fetchFromBlog, mergeNew, type QnaItem, type QnaMsg, type ParsedExtract,
 } from '@/lib/qnaStore';
 import { useConfirmDelete } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
@@ -125,6 +128,8 @@ function AdminPanel({ list, setList, byVersion, versions, go }: {
   const [parsed, setParsed] = useState<ParsedExtract | null>(null);
   const [verName, setVerName] = useState('');
   const [newVer, setNewVer] = useState('');
+  const [blogUrl, setBlogUrl] = useState('');
+  const [busy, setBusy] = useState('');      // 블로그에서 읽는 중 안내 문구
   const [chars, setChars] = useState(meta.characters);
   useEffect(() => { setChars(meta.characters); }, [meta.characters]);
 
@@ -136,6 +141,25 @@ function AdminPanel({ list, setList, byVersion, versions, go }: {
   };
   const onFile = async (f: File | undefined) => { if (f) readText(await f.text()); };
 
+  /* 블로그 글 주소 → 댓글을 읽어 QnA로. 이미 가져온 글이면 그 버전 이름을 채워 「새로 달린 것만 추가」가 되게 */
+  const readBlog = async () => {
+    const url = blogUrl.trim();
+    if (!url || busy) return;
+    setParsed(null);
+    setBusy('시작하는 중…');
+    try {
+      const p = await fetchFromBlog(url, setBusy);
+      const known = meta.versions.find(x => x.url && x.url.replace(/[?#].*$/, '') === url.replace(/[?#].*$/, ''));
+      setParsed(p);
+      setVerName(known?.name ?? p.version);
+      if (!p.items.length) toast('작가가 답한 댓글이 아직 없습니다');
+    } catch (e) {
+      toast(e instanceof Error ? e.message : '가져오지 못했습니다');
+    }
+    setBusy('');
+  };
+  const existingCount = byVersion.get(verName.trim())?.length ?? 0;
+
   const addVersionMeta = (name: string, url?: string) => {
     if (!meta.versions.some(v => v.name === name)) setMeta({ ...meta, versions: [{ name, url }, ...meta.versions] });
   };
@@ -143,11 +167,24 @@ function AdminPanel({ list, setList, byVersion, versions, go }: {
   const doImport = () => {
     const name = verName.trim();
     if (!parsed || !name) return;
-    if (byVersion.get(name)?.length) { toast(`「${name}」 버전이 이미 있습니다 — 먼저 지우거나 다른 이름을 써 주세요`); return; }
     const rules = parseCharacters(meta.characters);
-    setList([...list, ...parsed.items.map(p => makeItem(name, p, autoTags(p, rules)))]);
-    addVersionMeta(name, parsed.url || undefined);
-    toast(`QnA ${parsed.items.length}개를 가져왔습니다`);
+    const have = byVersion.get(name) ?? [];
+    if (have.length) {
+      // 이미 있는 버전 — 새로 달린 질문·답변만 더한다 (고친 내용·순서·태그는 그대로)
+      const { updated, added } = mergeNew(have, parsed.items);
+      const upd = new Map(updated.map(it => [it.id, it]));
+      const withTags = updated.map(it => ({ ...it, tags: [...new Set([...it.tags, ...autoTags(it, rules)])] }));
+      const tagged = new Map(withTags.map(it => [it.id, it]));
+      setList([...list.map(it => (upd.has(it.id) ? tagged.get(it.id)! : it)),
+        ...added.map(p => makeItem(name, p, autoTags(p, rules)))]);
+      toast(added.length || updated.length
+        ? `새 QnA ${added.length}개, 답변이 늘어난 QnA ${updated.length}개를 반영했습니다`
+        : '새로 달린 것이 없습니다');
+    } else {
+      setList([...list, ...parsed.items.map(p => makeItem(name, p, autoTags(p, rules)))]);
+      addVersionMeta(name, parsed.url || undefined);
+      toast(`QnA ${parsed.items.length}개를 가져왔습니다`);
+    }
     setParsed(null);
     go({ v: name });
   };
@@ -194,21 +231,34 @@ function AdminPanel({ list, setList, byVersion, versions, go }: {
     <>
       <h1>관리</h1>
 
-      <h2>txt 가져오기</h2>
-      <p className="qna-muted">vrel_replies.py 로 뽑은 <code>vrel_replies_….txt</code> 파일을 고르거나 내용을 붙여 넣으세요.</p>
-      <input type="file" accept=".txt,text/plain" onChange={e => onFile(e.target.files?.[0])} />
-      <textarea className="qna-paste" rows={4} placeholder="또는 여기에 txt 내용 붙여넣기"
-        onChange={e => { if (e.target.value.trim()) readText(e.target.value); }} />
+      <h2>블로그 글로 가져오기</h2>
+      <p className="qna-muted">업데이트 글 주소를 넣으면 작가가 답한 댓글을 모아 QnA로 만들어요. 이미 가져온 글을 다시 넣으면 새로 달린 것만 더해요.</p>
+      <form className="qna-edit-row" onSubmit={e => { e.preventDefault(); void readBlog(); }}>
+        <input value={blogUrl} onChange={e => setBlogUrl(e.target.value)} placeholder="https://vrelnir.blogspot.com/2026/10/….html" />
+        <button type="submit" className="qna-btn" disabled={!blogUrl.trim() || !!busy}>읽어 오기</button>
+      </form>
+      {busy && <p className="qna-muted">{busy}</p>}
+
       {parsed && parsed.items.length > 0 && (
         <div className="qna-box">
           <p>QnA <b>{parsed.items.length}</b>개 (원댓글 없는 답변 {parsed.items.filter(i => !i.q).length}개 포함)</p>
           <div className="qna-edit-row">
             <b>버전 이름</b>
             <input value={verName} onChange={e => setVerName(e.target.value)} placeholder="예: 0.5.13.5" />
-            <button type="button" className="qna-btn" disabled={!verName.trim()} onClick={doImport}>가져오기</button>
+            <button type="button" className="qna-btn" disabled={!verName.trim()} onClick={doImport}>
+              {existingCount ? '새로 달린 것만 추가' : '가져오기'}
+            </button>
           </div>
+          {existingCount > 0 && <p className="qna-muted">「{verName.trim()}」에 이미 QnA {existingCount}개가 있어요. 직접 고친 내용과 순서는 그대로 두고 새 것만 더해요.</p>}
         </div>
       )}
+
+      <details className="qna-details">
+        <summary>txt 파일로 가져오기 (vrel_replies.py 결과)</summary>
+        <input type="file" accept=".txt,text/plain" onChange={e => onFile(e.target.files?.[0])} />
+        <textarea className="qna-paste" rows={4} placeholder="또는 여기에 txt 내용 붙여넣기"
+          onChange={e => { if (e.target.value.trim()) readText(e.target.value); }} />
+      </details>
 
       <h2>버전</h2>
       <div className="qna-edit-row">
@@ -240,6 +290,49 @@ function AdminPanel({ list, setList, byVersion, versions, go }: {
   );
 }
 
+/* ---------- 사이드바 맨 아래: 로그인 / 로그아웃 ---------- */
+
+function LoginBox() {
+  const { user, login, logout } = useAuth();
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  const [id, setId] = useState('');
+  const [pw, setPw] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  if (user) {
+    return (
+      <div className="qna-login">
+        <span className="qna-muted">{user.nickname}</span>
+        <button type="button" className="qna-btn ghost" onClick={async () => { await logout(); toast('로그아웃되었습니다'); }}>로그아웃</button>
+      </div>
+    );
+  }
+  if (!open) {
+    return <div className="qna-login"><button type="button" className="qna-btn ghost" onClick={() => setOpen(true)}>로그인</button></div>;
+  }
+  return (
+    <form className="qna-login-form" onSubmit={async e => {
+      e.preventDefault();
+      setErr(''); setBusy(true);
+      const r = await login(id.trim(), pw);
+      setBusy(false);
+      if (!r.ok) { setErr(r.error ?? '로그인하지 못했습니다'); return; }
+      setPw(''); setOpen(false);
+      toast('로그인되었습니다');
+    }}>
+      <input value={id} onChange={e => setId(e.target.value)} placeholder="아이디" autoComplete="username" autoFocus />
+      <input type="password" value={pw} onChange={e => setPw(e.target.value)} placeholder="비밀번호" autoComplete="current-password" />
+      {err && <p className="qna-login-err">{err}</p>}
+      <div className="qna-edit-actions">
+        <button type="submit" className="qna-btn" disabled={busy || !id.trim() || !pw}>로그인</button>
+        <button type="button" className="qna-btn ghost" onClick={() => { setOpen(false); setErr(''); }}>취소</button>
+      </div>
+    </form>
+  );
+}
+
 /* ---------- 페이지 ---------- */
 
 function QnaInner() {
@@ -265,6 +358,12 @@ function QnaInner() {
     router.push(hrefOf(p));
     if (window.matchMedia('(max-width: 760px)').matches) setBarOpen(false);
   }, [router]);
+
+  /* 홈의 상단 메뉴·BGM 바 숨기기 — 이 페이지를 떠나면 원래대로 */
+  useEffect(() => {
+    document.body.classList.add('qna-solo');
+    return () => document.body.classList.remove('qna-solo');
+  }, []);
 
   useEffect(() => { setSearch(q); }, [q]);
   useEffect(() => { setJump(''); window.scrollTo({ top: 0 }); }, [v, tag, n, q, view]);
@@ -521,6 +620,7 @@ function QnaInner() {
               <li>{link({}, '처음으로')}</li>
               {isAdmin && <li>{link({ view: 'admin' }, '관리', view === 'admin' ? 'on' : '')}</li>}
             </ul>
+            <LoginBox />
           </div>
         </aside>
         <div className="qna-passage" key={`${v}|${tag}|${n}|${q}|${view}|${editing}`}>{body}</div>
