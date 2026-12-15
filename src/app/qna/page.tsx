@@ -353,7 +353,9 @@ function QnaInner() {
   const q = params.get('q') ?? '';
   const view = params.get('view') ?? '';
   const n = parseInt(params.get('n') ?? '', 10) || 0;
-  const editing = params.get('edit') === '1' && isAdmin;
+  /* 서버 목록을 받기 전(보관본으로 그리는 동안)엔 고치지 못하게 */
+  const canEdit = isAdmin && loaded;
+  const editing = params.get('edit') === '1' && canEdit;
 
   const go = useCallback((p: Nav) => {
     router.push(hrefOf(p));
@@ -413,17 +415,6 @@ function QnaInner() {
 
   /* ---- 관리자 동작 (한 QnA) ---- */
   const replace = (next: QnaItem) => setList(list.map(it => (it.id === next.id ? next : it)));
-  const move = (it: QnaItem, d: -1 | 1) => {
-    const same = byVersion.get(it.version) ?? [];
-    const k = same.indexOf(it);
-    const other = same[k + d];
-    if (!other) return;
-    const i = list.indexOf(it), j = list.indexOf(other);
-    const next = [...list];
-    [next[i], next[j]] = [next[j], next[i]];
-    setList(next);
-    if (!tag) go({ v: it.version, n: k + 1 + d });
-  };
   const addAfter = (it: QnaItem) => {
     const item = blankItem(it.version);
     const next = [...list];
@@ -447,10 +438,10 @@ function QnaInner() {
     <span className="qna-tags">{tags.map(t => <React.Fragment key={t}>{link({ tag: t }, t, 'qna-tag')}</React.Fragment>)}</span>
   );
 
-  if (!loaded) {
+  if (!loaded && !list.length) {
     body = null;
   } else if (view === 'admin' && isAdmin) {
-    body = <AdminPanel list={list} setList={setList} byVersion={byVersion} versions={versions} go={go} />;
+    body = loaded ? <AdminPanel list={list} setList={setList} byVersion={byVersion} versions={versions} go={go} /> : null;
   } else if (view === 'tags') {
     body = (
       <>
@@ -501,11 +492,9 @@ function QnaInner() {
           <>
             {tagLinks(current.tags)}
             {current.msgs.map((m, i) => <Msg key={i} m={m} src={urlOf(current.version)} />)}
-            {isAdmin && (
+            {canEdit && (
               <div className="qna-admin-bar">
                 {link({ ...base, n, edit: 1 }, '수정', 'qna-btn ghost')}
-                {!tag && <button type="button" className="qna-btn ghost" disabled={num <= 1} onClick={() => move(current, -1)}>↑</button>}
-                {!tag && <button type="button" className="qna-btn ghost" disabled={num >= (byVersion.get(current.version)?.length ?? 0)} onClick={() => move(current, 1)}>↓</button>}
                 <button type="button" className="qna-btn ghost" onClick={() => addAfter(current)}>+ 다음 QnA</button>
                 <button type="button" className="qna-btn danger" onClick={() => remove(current)}>삭제</button>
               </div>
@@ -548,7 +537,7 @@ function QnaInner() {
         {items.map((it, i) => (
           <div className="qna-toc-row" key={it.id}>{link({ v, n: i + 1 }, `QnA ${i + 1}`)}{tagLinks(it.tags)}</div>
         ))}
-        {isAdmin && (
+        {canEdit && (
           <div className="qna-admin-bar">
             <button type="button" className="qna-btn ghost" onClick={() => {
               setList([...list, blankItem(v)]);

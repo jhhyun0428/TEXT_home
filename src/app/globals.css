@@ -1847,7 +1847,7 @@ body.edit-on .main-grid.gridlines .wgt{outline-offset:0}
 .qna-menu a:hover,.qna-menu a.on{background:#333;text-decoration:none !important}
 .qna-menu a.on{color:var(--qa-link-hv) !important}
 
-.qna-passage{padding:2em 2.5em 3em;min-width:0;max-width:56em;animation:fade .4s ease-in}
+.qna-passage{padding:2em 2.5em 3em;min-width:0;max-width:56em;animation:fade .15s ease-in}
 .qna-passage h1{font-size:1.6em;margin:0 0 .5em;line-height:1.3}
 .qna-passage h2{font-size:1.2em;margin:1.4em 0 .4em}
 .qna-passage code{background:#222;padding:0 .3em}
@@ -1868,11 +1868,17 @@ body.edit-on .main-grid.gridlines .wgt{outline-offset:0}
 .qna-quote{display:block;color:#8a8;border-left:3px solid #4a4;padding-left:.6em}
 
 .qna-tags{display:inline-flex;flex-wrap:wrap;gap:.3em;margin:.2em 0}
-.qna-toc-row .qna-tags{margin-left:.8em}
+/* 번호 옆에 태그 — 길면 태그 칸 안에서만 줄을 바꾼다 */
+.qna-toc-row{display:flex;align-items:baseline;gap:.8em}
+.qna-toc-row .qna-tags{row-gap:.2em}
+.qna-toc-row>a{flex:none;white-space:nowrap;min-width:4.4em}
+.qna-toc-row>a:has(.qna-ver){min-width:8.6em}
+.qna-toc-row .qna-tags{flex:1;min-width:0;margin:0}
 .qna-sc a.qna-tag{font-size:.78em;line-height:1.6;padding:0 .55em;border:1px solid #446;border-radius:1em;color:#9bd;background:#1a1d26}
 .qna-sc a.qna-tag:hover{border-color:#8af;color:#bdf;text-decoration:none}
 .qna-toc{list-style:none;padding:0}
-.qna-toc-row{margin:.15em 0}
+/* QnA 사이 여백 > 한 QnA 안 태그 줄 간격 (.2em) — 선 없이 여백으로만 나눈다 */
+.qna-toc-row{margin:0 0 .75em}
 .qna-cols{columns:3 9em}
 .qna-result{margin:0 0 1em}
 .qna-snip{color:#bbb;font-size:.95em}
@@ -1903,7 +1909,7 @@ body.edit-on .main-grid.gridlines .wgt{outline-offset:0}
 
 .qna-tray-title{display:none}
 @media (max-width:760px){
-  .qna-sc,.qna-sc.stowed{grid-template-columns:1fr}
+  .qna-sc,.qna-sc.stowed{grid-template-columns:1fr;grid-template-rows:auto 1fr}
   .qna-bar{border-right:0;border-bottom:1px solid var(--qa-line)}
   .qna-bar-body{position:static}
   .qna-passage{padding:1.2em 1.1em 2em}

@@ -12,7 +12,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocalList, newId } from './postStore';
 import { getSetting, setSetting, onSettingChange } from './settingStore';
-import { backend } from './backend';
+import { backend, isServerMode } from './backend';
 
 export const QNA_KEY = 'ohome.qna.v1';
 export const QNA_META_KEY = 'ohome.qnameta.v1';
@@ -76,9 +76,26 @@ export function normalize(it: Stored): QnaItem {
 
 /* ---------- 저장소 훅 ---------- */
 
+/* 서버 모드: 지난번 받은 목록을 이 브라우저에 보관해 두고, 서버 응답이 오기 전엔 그걸로 먼저 그린다
+   (휴대폰에서 매번 빈 화면으로 기다리지 않게). 저장·수정은 서버 목록을 받은 뒤(loaded)에만 — 페이지가 막는다. */
+const CACHE_KEY = 'ohome.qnacache.v1';
+
 export function useQnaList(): [QnaItem[], (next: QnaItem[]) => void, boolean] {
   const [raw, set, loaded] = useLocalList<Stored>(QNA_KEY, []);
-  const list = useMemo(() => raw.map(normalize), [raw]);
+  const [cached, setCached] = useState<Stored[] | null>(null);
+  useEffect(() => {
+    if (!isServerMode()) return;
+    try { const c = localStorage.getItem(CACHE_KEY); if (c) setCached(JSON.parse(c)); } catch { /* 없음 */ }
+  }, []);
+  useEffect(() => {
+    if (!loaded || !isServerMode()) return;
+    const t = setTimeout(() => {
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify(raw)); } catch { /* 용량 초과 — 보관 생략 */ }
+    }, 800);
+    return () => clearTimeout(t);
+  }, [raw, loaded]);
+  const src = loaded || !cached ? raw : cached;
+  const list = useMemo(() => src.map(normalize), [src]);
   return [list, set as (next: QnaItem[]) => void, loaded];
 }
 
