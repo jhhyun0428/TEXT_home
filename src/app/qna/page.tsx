@@ -342,7 +342,9 @@ function QnaInner() {
   const confirm = useConfirmDelete();
   const [list, setList, loaded] = useQnaList();
   const [meta] = useQnaMeta();
-  const [barOpen, setBarOpen] = useState(true);
+  /* 사이드바: null = 화면 폭에 맡김 (PC 펼침 · 휴대폰 접힘), true/false = 직접 펼치거나 접음 */
+  const [barOpen, setBarOpen] = useState<boolean | null>(null);
+  const narrow = () => window.matchMedia('(max-width: 760px)').matches;
   const [search, setSearch] = useState('');
   const [jump, setJump] = useState('');
 
@@ -355,7 +357,7 @@ function QnaInner() {
 
   const go = useCallback((p: Nav) => {
     router.push(hrefOf(p));
-    if (window.matchMedia('(max-width: 760px)').matches) setBarOpen(false);
+    if (narrow()) setBarOpen(null);
   }, [router]);
 
   /* 홈의 상단 메뉴·BGM 바 숨기기 — 이 페이지를 떠나면 원래대로 */
@@ -578,12 +580,16 @@ function QnaInner() {
 
   return (
     <section className="page qna-page">
-      <div className={`qna-sc${barOpen ? '' : ' stowed'}`}>
+      <div className={`qna-sc${barOpen === true ? ' open' : barOpen === false ? ' stowed' : ''}`}>
         <aside className="qna-bar">
           <div className="qna-tray">
             <button type="button" title="뒤로" onClick={() => router.back()}>↶</button>
             <button type="button" title="앞으로" onClick={() => router.forward()}>↷</button>
-            <button type="button" className="qna-toggle" title="사이드바" onClick={() => setBarOpen(o => !o)}>≡</button>
+            <div className="qna-tray-title">
+              {link({}, 'QnA')}
+              {caption && <span>{caption.label}{caption.pos ? ` ${caption.pos} / ${caption.total}` : ''}</span>}
+            </div>
+            <button type="button" className="qna-toggle" title="사이드바" onClick={() => setBarOpen(o => !(o ?? !narrow()))}>≡</button>
           </div>
           <div className="qna-bar-body">
             <div className="qna-title">{link({}, 'QnA')}</div>
