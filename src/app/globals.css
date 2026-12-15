@@ -1920,3 +1920,6 @@ body.qna-solo .qna-sc{min-height:100vh;min-height:100dvh;border-radius:0;box-sha
 .qna-login-err{color:#e99;font-size:.85em}
 .qna-details{margin:.8em 0;font-size:.95em}
 .qna-details summary{cursor:var(--cur-pointer,pointer);color:#aaa}
+.qna-from{margin-bottom:.2em}
+.qna-ver{display:inline-block;font-size:.8em;line-height:1.6;padding:0 .55em;border:1px solid #554;border-radius:3px;color:#dcb;background:#221f1a;margin-right:.35em}
+.qna-sc a.qna-ver:hover{border-color:#cb9;text-decoration:none}

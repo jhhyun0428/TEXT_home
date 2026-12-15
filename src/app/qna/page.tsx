@@ -449,10 +449,9 @@ function QnaInner() {
 
   if (!loaded) {
     body = <p className="qna-muted">불러오는 중…</p>;
-  } else if (view === 'admin') {
-    body = isAdmin
-      ? <AdminPanel list={list} setList={setList} byVersion={byVersion} versions={versions} go={go} />
-      : <p className="qna-muted">관리자만 볼 수 있어요.</p>;
+  } else if (view === 'admin' && isAdmin) {
+    // 관리자가 아니면 관리 화면이 있다는 것조차 드러내지 않고 처음 화면을 보여 준다
+    body = <AdminPanel list={list} setList={setList} byVersion={byVersion} versions={versions} go={go} />;
   } else if (view === 'tags') {
     body = (
       <>
@@ -491,7 +490,7 @@ function QnaInner() {
     caption = { label: tag || v, pos: n, total: seq.length };
     body = (
       <>
-        <div className="qna-muted">{link({ v: current.version }, current.version)}</div>
+        <div className="qna-from">{link({ v: current.version }, `버전 ${current.version}`, 'qna-ver')}{tag && <span className="qna-muted"> · {tag} {n} / {seq.length}</span>}</div>
         <h1>QnA {num}</h1>
         {editing ? (
           <ItemEditor key={current.id} item={current}
@@ -533,7 +532,7 @@ function QnaInner() {
           return (
             <React.Fragment key={it.id}>
               {head}
-              <div className="qna-toc-row">{link({ tag, n: i + 1 }, `QnA ${numOf(it)}`)}{tagLinks(it.tags)}</div>
+              <div className="qna-toc-row">{link({ tag, n: i + 1 }, <><span className="qna-ver">{it.version}</span> QnA {numOf(it)}</>)}{tagLinks(it.tags)}</div>
             </React.Fragment>
           );
         })}
@@ -568,11 +567,12 @@ function QnaInner() {
     body = (
       <>
         <h1>QnA</h1>
-        <p>업데이트 게시글에 달린 질문 중 작가가 답한 것을 모았어요. 질문 하나가 한 페이지예요.</p>
-        <h2>버전</h2>
-        {versions.length
-          ? <ul className="qna-toc">{versions.map(ver => <li key={ver}>{link({ v: ver }, ver)} <span className="qna-muted">{byVersion.get(ver)?.length ?? 0}</span></li>)}</ul>
-          : <p className="qna-muted">{isAdmin ? '아직 비어 있어요 — 사이드바의 「관리」에서 txt를 가져오세요.' : '아직 준비 중이에요.'}</p>}
+        {versions.length > 0 && (
+          <>
+            <h2>버전</h2>
+            <ul className="qna-toc">{versions.map(ver => <li key={ver}>{link({ v: ver }, ver)} <span className="qna-muted">{byVersion.get(ver)?.length ?? 0}</span></li>)}</ul>
+          </>
+        )}
         {allTags.length > 0 && (
           <>
             <h2>캐릭터별 보기</h2>
