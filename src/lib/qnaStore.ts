@@ -1,14 +1,15 @@
 'use client';
 /**
- * QnA 모음 — 블로그 댓글에서 뽑은 「질문 + 작가 답변」을 한 묶음씩 모아 보는 곳.
+ * QnA 모음.
  *
  * · QnA 한 묶음 = 문서(행) 하나 (컬렉션 `qna`). 쓰기는 관리자만 — 규칙에서 따로 막는다.
- * · 한 버전 안의 순서 = 목록 배열 순서. 번호(QnA 1, 2, …)는 그 순서로 매긴다 — 따로 저장하지 않으므로
- *   순서를 바꾸거나 지워도 번호가 저절로 맞는다.
+ * · 한 묶음 안은 **메시지 순서 목록**(msgs)이다. 각 메시지가 질문(q)인지 답변(a)인지 스스로 갖고 있어
+ *   q·a·q·a 처럼 번갈아 이어지는 문답도 그대로 담는다. 메시지마다 번역(tr)을 따로 둘 수 있다.
+ * · 예전 형식({ q, a[] })으로 저장된 묶음은 읽을 때 msgs 로 바꿔 보여 주고, 다음에 저장될 때 새 형식으로 바뀐다.
+ * · 한 버전 안의 순서 = 목록 배열 순서. 번호(QnA 1, 2, …)는 그 순서로 매긴다.
  * · 버전 목록·캐릭터 태그 목록은 설정 한 칸(`ohome.qnameta.v1`)에 둔다.
- * · 가져오기 형식은 vrel_replies.py 가 만드는 txt 그대로다.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useLocalList, newId } from './postStore';
 import { getSetting, setSetting, onSettingChange } from './settingStore';
 import { backend } from './backend';
@@ -16,18 +17,21 @@ import { backend } from './backend';
 export const QNA_KEY = 'ohome.qna.v1';
 export const QNA_META_KEY = 'ohome.qnameta.v1';
 
+export type QnaRole = 'q' | 'a';
+
 export interface QnaMsg {
+  role: QnaRole;
   author: string;
   time: string;      // 'YYYY-MM-DD HH:MM' (원문 그대로)
-  text: string;
-  cid?: string;      // 블로그 댓글 번호 — 원문 링크용
+  text: string;      // 원문
+  tr?: string;       // 번역 (없으면 원문만)
+  cid?: string;      // 블로그 댓글 번호 — 원문 링크·새 댓글 대조용
 }
 
 export interface QnaItem {
   id: string;
   version: string;
-  q: QnaMsg | null;  // 원댓글을 못 찾은 답변은 null
-  a: QnaMsg[];       // 작가 답변 (보통 1개)
+  msgs: QnaMsg[];
   tags: string[];
   visibility?: 'public';
 }
@@ -50,13 +54,32 @@ export const DEFAULT_CHARACTERS = [
 
 const EMPTY_META: QnaMeta = { versions: [], characters: DEFAULT_CHARACTERS };
 
-/** 답변자로 볼 이름 (소문자) — 색 구분용 */
+/** 작가 계정 이름 (소문자) — 블로그에서 가져올 때 답변을 골라내는 데 쓴다 */
 export const isAnswerer = (name: string) => name.trim().toLowerCase() === 'vrelnir';
+
+/* ---------- 예전 형식 호환 ---------- */
+
+type OldMsg = Omit<QnaMsg, 'role'>;
+type Stored = QnaItem & { q?: OldMsg | null; a?: OldMsg[] };
+
+export function normalize(it: Stored): QnaItem {
+  if (Array.isArray(it.msgs)) {
+    return it.msgs.every(m => m.role === 'q' || m.role === 'a') ? it
+      : { ...it, msgs: it.msgs.map(m => ({ ...m, role: m.role === 'q' ? 'q' : 'a' })) };
+  }
+  const msgs: QnaMsg[] = [
+    ...(it.q ? [{ ...it.q, role: 'q' as const }] : []),
+    ...(it.a ?? []).map(m => ({ ...m, role: 'a' as const })),
+  ];
+  return { id: it.id, version: it.version, msgs, tags: it.tags ?? [], visibility: it.visibility };
+}
 
 /* ---------- 저장소 훅 ---------- */
 
-export function useQnaList() {
-  return useLocalList<QnaItem>(QNA_KEY, []);
+export function useQnaList(): [QnaItem[], (next: QnaItem[]) => void, boolean] {
+  const [raw, set, loaded] = useLocalList<Stored>(QNA_KEY, []);
+  const list = useMemo(() => raw.map(normalize), [raw]);
+  return [list, set as (next: QnaItem[]) => void, loaded];
 }
 
 export function useQnaMeta(): [QnaMeta, (next: QnaMeta) => void] {
@@ -88,8 +111,8 @@ export function parseCharacters(text: string): CharRule[] {
   return out;
 }
 
-export function autoTags(item: Pick<QnaItem, 'q' | 'a'>, chars: CharRule[]): string[] {
-  const text = [item.q, ...item.a].filter(Boolean).map(m => m!.text).join('\n');
+export function autoTags(item: Pick<QnaItem, 'msgs'>, chars: CharRule[]): string[] {
+  const text = item.msgs.map(m => m.text).join('\n');
   return chars.filter(c => c.re.test(text)).map(c => c.name);
 }
 
@@ -110,7 +133,7 @@ function trimBlank(lines: string[]): string {
 export interface ParsedExtract {
   url: string;
   version: string;      // 제목·주소에서 짐작한 버전명 (못 찾으면 '')
-  items: Pick<QnaItem, 'q' | 'a'>[];
+  items: Pick<QnaItem, 'msgs'>[];
 }
 
 export function parseExtract(text: string): ParsedExtract {
@@ -123,6 +146,8 @@ export function parseExtract(text: string): ParsedExtract {
   const url = (head.find(l => /^https?:\/\//.test(l.trim())) ?? '').trim();
   const title = (head.find(l => l.startsWith('제목:')) ?? '').slice(3);
   const items: ParsedExtract['items'] = [];
+  type Acc = { role: QnaRole; author: string; time: string; cid: string; lines: string[] };
+  const done = ({ lines, ...m }: Acc): QnaMsg => ({ ...m, text: trimBlank(lines) });
 
   for (let i = 0; i < blocks.length; i++) {
     const lines = blocks[i];
@@ -130,26 +155,20 @@ export function parseExtract(text: string): ParsedExtract {
     if (first < 0) continue;
     const m = HEAD.exec(lines[first]);
     if (m) {
-      const q = { author: m[2], time: m[1], cid: m[3], lines: [] as string[] };
-      const replies: typeof q[] = [];
-      let cur = q;
+      const msgs: Acc[] = [{ role: 'q', author: m[2], time: m[1], cid: m[3], lines: [] }];
       for (const line of lines.slice(first + 1)) {
         const r = REPLY.exec(line);
-        if (r) { cur = { author: r[2], time: r[1], cid: r[3], lines: [] }; replies.push(cur); }
-        else cur.lines.push(cur === q ? line : line.replace(/^ {2}/, ''));
+        if (r) msgs.push({ role: 'a', author: r[2], time: r[1], cid: r[3], lines: [] });
+        else msgs[msgs.length - 1].lines.push(msgs.length > 1 ? line.replace(/^ {2}/, '') : line);
       }
-      const msg = ({ author, time, cid, lines: ls }: typeof q): QnaMsg => ({ author, time, cid, text: trimBlank(ls) });
-      items.push({ q: msg(q), a: replies.map(msg) });
+      items.push({ msgs: msgs.map(done) });
     } else if (lines[first].includes('연결되지 않은')) {
       // 원댓글을 못 찾은 답변 묶음 — 다음 블록에 들어 있다
-      const body = blocks[++i] ?? [];
-      let cur: { time: string; cid: string; lines: string[] } | null = null;
-      const flush = () => {
-        if (cur) items.push({ q: null, a: [{ author: 'Vrelnir', time: cur.time, cid: cur.cid, text: trimBlank(cur.lines) }] });
-      };
-      for (const line of body) {
+      let cur: Acc | null = null;
+      const flush = () => { if (cur) items.push({ msgs: [done(cur)] }); };
+      for (const line of blocks[++i] ?? []) {
         const o = ORPHAN.exec(line);
-        if (o) { flush(); cur = { time: o[1], cid: o[2], lines: [] }; }
+        if (o) { flush(); cur = { role: 'a', author: 'Vrelnir', time: o[1], cid: o[2], lines: [] }; }
         else cur?.lines.push(line);
       }
       flush();
@@ -158,16 +177,19 @@ export function parseExtract(text: string): ParsedExtract {
   return { url, version: guessVersion(title) || guessVersion(url), items };
 }
 
-/** 'Degrees of Lewdity version 0.5.13.5' → '0.5.13.5', '...-version-05135.html' → '' (점이 없으면 모름) */
+/** 'Degrees of Lewdity version 0.5.13.5' → '0.5.13.5' (점이 없으면 '') */
 export function guessVersion(s: string): string {
   return /\d+(?:\.\d+)+/.exec(s)?.[0] ?? '';
 }
 
-export const makeItem = (version: string, part: Pick<QnaItem, 'q' | 'a'>, tags: string[]): QnaItem =>
-  ({ id: newId() + Math.random().toString(36).slice(2, 6), version, q: part.q, a: part.a, tags, visibility: 'public' });
+export const makeItem = (version: string, part: Pick<QnaItem, 'msgs'>, tags: string[]): QnaItem =>
+  ({ id: newId() + Math.random().toString(36).slice(2, 6), version, msgs: part.msgs, tags, visibility: 'public' });
+
+export const emptyMsg = (role: QnaRole): QnaMsg =>
+  ({ role, author: role === 'a' ? 'Vrelnir' : '', time: '', text: '' });
 
 export const blankItem = (version: string): QnaItem =>
-  makeItem(version, { q: { author: '', time: '', text: '' }, a: [{ author: 'Vrelnir', time: '', text: '' }] }, []);
+  makeItem(version, { msgs: [emptyMsg('q'), emptyMsg('a')] }, []);
 
 /* ---------- 블로그 글 주소로 바로 가져오기 (vrel_replies.py 와 같은 방식) ---------- */
 
@@ -180,15 +202,15 @@ async function feed(url: string): Promise<any> {
   const res = await fetch(`/api/blogfeed?u=${encodeURIComponent(url)}`, {
     cache: 'no-store', headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
-  if (res.status === 401) throw new Error('관리자로 로그인해야 가져올 수 있습니다');
-  if (!res.ok) throw new Error('블로그에서 읽어 오지 못했습니다 — 주소를 확인하거나 잠시 뒤 다시 해 주세요');
+  if (res.status === 401) throw new Error('관리자 로그인 필요');
+  if (!res.ok) throw new Error('블로그를 읽지 못했습니다');
   return (await res.json()).feed;
 }
 
 /** 게시글 목록 피드에서 주소가 같은 글의 id·제목을 찾는다 */
 async function findPost(host: string, path: string, progress: (s: string) => void) {
   for (let start = 1; ; ) {
-    progress(`게시글 찾는 중… (${start}번째 글부터)`);
+    progress('게시글 찾는 중…');
     const entries: FeedEntry[] = (await feed(`https://${host}/feeds/posts/summary?alt=json&max-results=150&start-index=${start}`)).entry ?? [];
     if (!entries.length) break;
     for (const e of entries) {
@@ -199,7 +221,7 @@ async function findPost(host: string, path: string, progress: (s: string) => voi
     }
     start += entries.length;
   }
-  throw new Error('그 주소의 게시글을 찾지 못했습니다');
+  throw new Error('게시글을 찾지 못했습니다');
 }
 
 /** 댓글 전부 — 페이지 크기를 바꿔 두 번 읽고 합친다 (그 사이 새 댓글이 달려 목록이 밀려도 빠지지 않게) */
@@ -207,7 +229,7 @@ async function fetchComments(host: string, postId: string, progress: (s: string)
   const merged = new Map<string, FeedEntry>();
   for (const page of [500, 150]) {
     for (let start = 1; ; ) {
-      progress(`댓글 읽는 중… ${merged.size}개`);
+      progress(`댓글 ${merged.size}개`);
       const entries: FeedEntry[] = (await feed(`https://${host}/feeds/${postId}/comments/default?alt=json&max-results=${page}&start-index=${start}`)).entry ?? [];
       if (!entries.length) break;
       for (const e of entries) merged.set(e.id.$t, e);
@@ -228,10 +250,9 @@ const lastId = (s?: string) => (s ?? '').match(/\d{6,}/g)?.pop() ?? null;
 
 export async function fetchFromBlog(postUrl: string, progress: (s: string) => void = () => {}): Promise<ParsedExtract> {
   let u: URL;
-  try { u = new URL(postUrl.trim()); } catch { throw new Error('블로그 글 주소를 넣어 주세요'); }
+  try { u = new URL(postUrl.trim()); } catch { throw new Error('주소가 올바르지 않습니다'); }
   const post = await findPost(u.host, u.pathname, progress);
   const raw = await fetchComments(u.host, post.id, progress);
-  progress('정리하는 중…');
 
   const comments = raw.map((e: FeedEntry) => {
     let parent: string | null = null;
@@ -249,12 +270,13 @@ export async function fetchFromBlog(postUrl: string, progress: (s: string) => vo
       text: htmlToText(String((e.content ?? e.summary ?? {}).$t ?? '')),
     };
   });
+  type C = typeof comments[number];
   const byId = new Map(comments.map(c => [c.id, c]));
   const vrelUris = new Set(comments.filter(c => isAnswerer(c.author) && c.uri).map(c => c.uri));
-  const isVrel = (c: typeof comments[number]) => isAnswerer(c.author) || (!!c.uri && vrelUris.has(c.uri));
+  const isVrel = (c: C) => isAnswerer(c.author) || (!!c.uri && vrelUris.has(c.uri));
 
-  const threads = new Map<string, typeof comments>();
-  const orphans: typeof comments = [];
+  const threads = new Map<string, C[]>();
+  const orphans: C[] = [];
   for (const c of comments) {
     if (!isVrel(c)) continue;
     if (c.parent && byId.has(c.parent)) {
@@ -262,23 +284,23 @@ export async function fetchFromBlog(postUrl: string, progress: (s: string) => vo
       threads.get(c.parent)!.push(c);
     } else orphans.push(c);
   }
-  const msg = (c: typeof comments[number]): QnaMsg => ({ author: c.author, time: c.time, cid: c.id, text: c.text });
+  const msg = (c: C, role: QnaRole): QnaMsg => ({ role, author: c.author, time: c.time, cid: c.id, text: c.text });
   const byTime = (a: { time: string }, b: { time: string }) => a.time.localeCompare(b.time);
   const items: ParsedExtract['items'] = [...threads.keys()]
     .sort((a, b) => byTime(byId.get(a)!, byId.get(b)!))
-    .map(pid => ({ q: msg(byId.get(pid)!), a: threads.get(pid)!.sort(byTime).map(msg) }));
-  orphans.sort(byTime).forEach(c => items.push({ q: null, a: [msg(c)] }));
+    .map(pid => ({ msgs: [msg(byId.get(pid)!, 'q'), ...threads.get(pid)!.sort(byTime).map(c => msg(c, 'a'))] }));
+  orphans.sort(byTime).forEach(c => items.push({ msgs: [msg(c, 'a')] }));
   return { url: postUrl.trim(), version: guessVersion(post.title), items };
 }
 
 /**
  * 이미 가져온 버전에 새로 달린 것만 더하기 — 댓글 번호(cid)로 같은 것을 알아본다.
- * · 처음 보는 질문(또는 원댓글 없는 답변) → 버전 맨 뒤에 새 QnA로
- * · 이미 있는 질문에 새 답변이 달렸으면 → 그 QnA에 답변만 덧붙임
- * 직접 고친 내용·순서·태그는 건드리지 않는다.
+ * · 처음 보는 묶음 → 버전 맨 뒤에 새 QnA로
+ * · 이미 있는 묶음에 새 답변이 달렸으면 → 그 QnA 끝에 덧붙임
+ * 직접 고친 내용·번역·순서·태그는 건드리지 않는다.
  */
 export function mergeNew(existing: QnaItem[], incoming: ParsedExtract['items']) {
-  const keyOf = (p: Pick<QnaItem, 'q' | 'a'>) => p.q?.cid ?? p.a[0]?.cid ?? '';
+  const keyOf = (p: Pick<QnaItem, 'msgs'>) => p.msgs[0]?.cid ?? '';
   const have = new Map(existing.map(it => [keyOf(it), it]));
   const updated: QnaItem[] = [];
   const added: ParsedExtract['items'] = [];
@@ -286,9 +308,9 @@ export function mergeNew(existing: QnaItem[], incoming: ParsedExtract['items']) 
     const k = keyOf(p);
     const cur = k ? have.get(k) : undefined;
     if (!cur) { added.push(p); continue; }
-    const known = new Set(cur.a.map(m => m.cid).filter(Boolean));
-    const extra = p.a.filter(m => m.cid && !known.has(m.cid));
-    if (extra.length) updated.push({ ...cur, a: [...cur.a, ...extra] });
+    const known = new Set(cur.msgs.map(m => m.cid).filter(Boolean));
+    const extra = p.msgs.filter(m => m.cid && !known.has(m.cid));
+    if (extra.length) updated.push({ ...cur, msgs: [...cur.msgs, ...extra] });
   }
   return { updated, added };
 }
