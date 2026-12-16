@@ -54,18 +54,52 @@ function MsgText({ text, className = 'qna-body' }: { text: string; className?: s
   );
 }
 
+/* 작성자 이름·시간은 화면에 내지 않는다 (사용자 요청) — 시간·댓글 id(cid)는 데이터에 그대로 남아 있고,
+   cid는 「원문」 링크로만 쓴다 */
+const SrcLink = ({ m, src }: { m: QnaMsg; src?: string }) =>
+  src && m.cid ? <a className="qna-src" href={`${src}#c${m.cid}`} target="_blank" rel="noopener noreferrer">원문</a> : null;
+
 function Msg({ m, src }: { m: QnaMsg; src?: string }) {
   return (
     <div className={`qna-msg is-${m.role}`}>
       <div className="qna-who">
         <span className="qna-badge">{m.role === 'a' ? 'A' : 'Q'}</span>
-        {m.author && <span className="qna-name">{m.author}</span>}
-        {m.time && <span className="qna-time">{m.time}</span>}
-        {src && m.cid && <a className="qna-src" href={`${src}#c${m.cid}`} target="_blank" rel="noopener noreferrer">원문</a>}
+        <SrcLink m={m} src={src} />
       </div>
       <MsgText text={m.text} />
       {m.tr?.trim() && <MsgText text={m.tr} className="qna-body qna-tr" />}
     </div>
+  );
+}
+
+/* 질문이 여러 개인 QnA — 질문 하나와 그 뒤 답들을 한 상자로 묶는다 (답은 상자 안에 들여서) */
+function Pairs({ msgs, src }: { msgs: QnaMsg[]; src?: string }) {
+  const pairs: { q?: QnaMsg; as: QnaMsg[] }[] = [];
+  for (const m of msgs) {
+    if (m.role === 'q' || !pairs.length) pairs.push(m.role === 'q' ? { q: m, as: [] } : { as: [m] });
+    else pairs[pairs.length - 1].as.push(m);
+  }
+  return (
+    <>
+      {pairs.map((p, i) => (
+        <div className="qna-pair" key={i}>
+          {p.q && (
+            <div className="qna-pq">
+              <SrcLink m={p.q} src={src} />
+              <MsgText text={p.q.text} />
+              {p.q.tr?.trim() && <MsgText text={p.q.tr} className="qna-body qna-tr" />}
+            </div>
+          )}
+          {p.as.map((a, j) => (
+            <div className="qna-pa" key={j}>
+              <SrcLink m={a} src={src} />
+              <MsgText text={a.text} />
+              {a.tr?.trim() && <MsgText text={a.tr} className="qna-body qna-tr" />}
+            </div>
+          ))}
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -101,8 +135,6 @@ function ItemEditor({ item, onSave, onCancel }: {
               <option value="q">Q</option>
               <option value="a">A</option>
             </select>
-            <input value={m.author} placeholder="작성자" onChange={e => set(i, { ...m, author: e.target.value })} />
-            <input value={m.time} placeholder="시간" onChange={e => set(i, { ...m, time: e.target.value })} />
             <button type="button" className="qna-btn ghost" disabled={i === 0} onClick={() => move(i, -1)}>↑</button>
             <button type="button" className="qna-btn ghost" disabled={i === msgs.length - 1} onClick={() => move(i, 1)}>↓</button>
             <button type="button" className="qna-btn danger" onClick={() => setMsgs(msgs.filter((_, j) => j !== i))}>×</button>
@@ -471,7 +503,6 @@ function QnaInner() {
         {hits.map(h => (
           <div className="qna-result" key={h.it.id}>
             {link({ v: h.it.version, n: h.i + 1 }, <><span className="qna-ver">{h.it.version}</span> QnA {h.i + 1}</>)}
-            <span className="qna-muted"> {h.m.author}</span>
             <div className="qna-snip">{h.before}<mark>{h.hit}</mark>{h.after}</div>
           </div>
         ))}
@@ -491,7 +522,9 @@ function QnaInner() {
         ) : (
           <>
             {tagLinks(current.tags)}
-            {current.msgs.map((m, i) => <Msg key={i} m={m} src={urlOf(current.version)} />)}
+            {current.msgs.filter(m => m.role === 'q').length > 1
+              ? <Pairs msgs={current.msgs} src={urlOf(current.version)} />
+              : current.msgs.map((m, i) => <Msg key={i} m={m} src={urlOf(current.version)} />)}
             {canEdit && (
               <div className="qna-admin-bar">
                 {link({ ...base, n, edit: 1 }, '수정', 'qna-btn ghost')}

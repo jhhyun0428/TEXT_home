@@ -1923,11 +1923,9 @@ body.edit-on .main-grid.gridlines .wgt{outline-offset:0}
   .qna-tray-title span{color:#999;font-size:.85em;overflow:hidden;text-overflow:ellipsis}
   /* 아이폰은 16px보다 작은 입력칸을 누르면 화면을 확대한다 */
   .qna-sc input,.qna-sc textarea,.qna-sc select{font-size:16px}
-  /* 수정 화면: 첫 줄 Q/A·↑↓×, 둘째 줄 작성자·시간 */
+  /* 수정 화면: Q/A 선택 왼쪽, ↑↓× 오른쪽 */
   .qna-edit-row{flex-wrap:wrap}
   .qna-edit-msg .qna-edit-row select{margin-right:auto}
-  .qna-edit-msg .qna-edit-row::before{content:'';order:1;flex-basis:100%;height:0}
-  .qna-edit-msg .qna-edit-row input{order:2;flex:1 1 0;min-width:0}
   .qna-admin-list li{flex-wrap:wrap}
   .qna-admin-list input{order:1;flex:1 1 100%}
 }
@@ -1948,6 +1946,14 @@ body.qna-solo .qna-sc{min-height:100vh;min-height:100dvh;border-radius:0;box-sha
 .qna-sc a.qna-ver:hover{border-color:#cb9;text-decoration:none}
 /* 번역 — 원문 아래, 가는 선으로 나눈다 */
 .qna-tr{margin-top:.6em;padding-top:.6em;border-top:1px dashed rgba(255,255,255,.15)}
+/* 질문 여러 개 — 질문+답 한 상자, 답은 안쪽 보라 블록. 상자끼리는 여백으로 나눈다 */
+.qna-pair{margin:1em 0 1.1em;padding:.9em 1.1em 1em;background:#1b1b1b;border-left:4px solid #555}
+.qna-pq{color:#cfcfcf}
+.qna-pa{margin-top:.7em;padding:.6em .9em;background:#221a2e;border-left:3px solid #b37ae6;color:#f1e8ff}
+.qna-pq>.qna-body:first-of-type,.qna-pa>.qna-body:first-of-type{margin-top:0}
+.qna-pq>.qna-src,.qna-pa>.qna-src{float:right;margin-left:.8em;font-size:.8em;line-height:1.9}
+.qna-pa .qna-tr{color:#f3eaff}
+@media (max-width:760px){.qna-pair{padding:.7em .8em .8em}.qna-pa{padding:.5em .7em}}
 .qna-msg.is-q .qna-tr{color:#ddd}
 .qna-msg.is-a .qna-tr{color:#f3eaff}
 .qna-sc select{color:#eee;background:#222;border:1px solid var(--qa-line);font:inherit;font-size:.9em;padding:.3em .4em}

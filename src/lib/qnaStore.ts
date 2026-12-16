@@ -202,8 +202,13 @@ export function guessVersion(s: string): string {
 export const makeItem = (version: string, part: Pick<QnaItem, 'msgs'>, tags: string[]): QnaItem =>
   ({ id: newId() + Math.random().toString(36).slice(2, 6), version, msgs: part.msgs, tags, visibility: 'public' });
 
+/* 직접 만든 메시지도 만든 시각을 남긴다 (화면엔 안 보이지만 나중에 조회용) — 블로그 댓글과 같은 모양 */
+const nowStamp = () => {
+  const d = new Date(), p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 export const emptyMsg = (role: QnaRole): QnaMsg =>
-  ({ role, author: role === 'a' ? 'Vrelnir' : '', time: '', text: '' });
+  ({ role, author: role === 'a' ? 'Vrelnir' : '', time: nowStamp(), text: '' });
 
 export const blankItem = (version: string): QnaItem =>
   makeItem(version, { msgs: [emptyMsg('q'), emptyMsg('a')] }, []);
