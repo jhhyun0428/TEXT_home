@@ -147,9 +147,17 @@ export async function createSupabaseBackend(
     },
 
     async fetchList<T extends ListItem>(coll: string): Promise<T[]> {
-      const { data, error } = await sb.from(coll).select('id, data, sort').order('sort', { ascending: true });
-      if (error) throw error;
-      return (data ?? []).map(r => {
+      // Supabase는 한 번에 최대 1000행만 돌려준다 — 그보다 많으면 나눠 받는다 (QnA 가져온 버전 등)
+      const PAGE = 1000;
+      const data: unknown[] = [];
+      for (let from = 0; ; from += PAGE) {
+        const { data: part, error } = await sb.from(coll).select('id, data, sort')
+          .order('sort', { ascending: true }).order('id', { ascending: true }).range(from, from + PAGE - 1);
+        if (error) throw error;
+        data.push(...(part ?? []));
+        if (!part || part.length < PAGE) break;
+      }
+      return data.map(r => {
         const row = r as { id: string; data: Record<string, unknown> };
         return { ...(row.data ?? {}), id: row.id } as T;
       });

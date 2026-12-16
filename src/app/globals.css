@@ -1953,6 +1953,9 @@ body.qna-solo .qna-sc{min-height:100vh;min-height:100dvh;border-radius:0;box-sha
 .qna-pq>.qna-body:first-of-type,.qna-pa>.qna-body:first-of-type{margin-top:0}
 .qna-pq>.qna-src,.qna-pa>.qna-src{float:right;margin-left:.8em;font-size:.8em;line-height:1.9}
 .qna-pa .qna-tr{color:#f3eaff}
+/* 가져온 버전 표시 (관리자만 보는 화면) */
+.qna-sc .qna-imp{display:inline-block;font-size:.75em;line-height:1.6;padding:0 .6em;margin-right:.5em;border-radius:3px;color:#111;background:#d9a441;font-weight:700;vertical-align:.1em}
+.qna-imp-top{margin-bottom:.6em}
 @media (max-width:760px){.qna-pair{padding:.7em .8em .8em}.qna-pa{padding:.5em .7em}}
 .qna-msg.is-q .qna-tr{color:#ddd}
 .qna-msg.is-a .qna-tr{color:#f3eaff}

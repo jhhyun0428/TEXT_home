@@ -33,7 +33,12 @@ export interface QnaItem {
   version: string;
   msgs: QnaMsg[];
   tags: string[];
-  visibility?: 'public';
+  /* 'private' = 관리자만 (DB 읽기 권한에서 걸러져 다른 사람에겐 아예 내려가지 않는다) */
+  visibility?: 'public' | 'private';
+  /* 다른 사이트 정리본에서 가져온 것 — 블로그에서 가져온 버전과 섞지 않고 「가져온 버전」에서만 보인다 */
+  imported?: boolean;
+  /* 가져온 것의 원래 출처 (0.5.13 · DMs · Discord …) */
+  src?: string;
 }
 
 export interface QnaVersion { name: string; url?: string }
@@ -90,7 +95,7 @@ export function useQnaList(): [QnaItem[], (next: QnaItem[]) => void, boolean] {
   useEffect(() => {
     if (!loaded || !isServerMode()) return;
     const t = setTimeout(() => {
-      try { localStorage.setItem(CACHE_KEY, JSON.stringify(raw)); } catch { /* 용량 초과 — 보관 생략 */ }
+      try { localStorage.setItem(CACHE_KEY, JSON.stringify(raw.filter(it => !it.imported))); } catch { /* 용량 초과 — 보관 생략 */ }
     }, 800);
     return () => clearTimeout(t);
   }, [raw, loaded]);
@@ -336,3 +341,40 @@ export function mergeNew(existing: QnaItem[], incoming: ParsedExtract['items']) 
   }
   return { updated, added };
 }
+
+
+/* ---------- 다른 사이트(DoL's Q&A) 내보내기 txt → 「가져온 버전」 ----------
+   형식:  [ 출처  ·  날짜 ]  머리줄로 대화 하나가 시작하고, Q: / V: 쌍이 ----- 줄로 나뉜다.
+   머리줄 없는 쌍은 앞 대화의 후속 질문. 출처(0.5.13 · DMs · Discord …)가 버전 이름이 된다. */
+
+export const isDolqaExport = (text: string) => /^\uFEFF?DoL Q&A Archive/.test(text);
+
+export function parseDolqa(text: string): { version: string; msgs: QnaMsg[] }[] {
+  const body = text.replace(/\r/g, '').split(/^=+\s*$/m).slice(1).join('\n');
+  const groups: { version: string; time: string; msgs: QnaMsg[] }[] = [];
+  let cur: (typeof groups)[number] | null = null;
+  for (const raw of body.split(/^-{10,}\s*$/m)) {
+    let b = raw.trim();
+    if (!b) continue;
+    const h = b.match(/^\[ (.+?)\s+·\s+(.+?) \]\s*\n?/);
+    if (h) { cur = { version: h[1].trim(), time: h[2].trim(), msgs: [] }; groups.push(cur); b = b.slice(h[0].length); }
+    if (!cur) { cur = { version: '기타', time: '', msgs: [] }; groups.push(cur); }
+    let m: QnaMsg | null = null;
+    for (const line of b.split('\n')) {
+      const mm = line.match(/^(Q|V):\s?(.*)$/);
+      if (mm) {
+        m = { role: mm[1] === 'Q' ? 'q' : 'a', author: mm[1] === 'V' ? 'Vrelnir' : '', time: cur.time, text: mm[2] };
+        cur.msgs.push(m);
+      } else if (m) m.text += '\n' + line;
+      else if (line.trim()) { m = { role: 'q', author: '', time: cur.time, text: line }; cur.msgs.push(m); }
+    }
+  }
+  return groups
+    .map(g => ({ version: g.version, msgs: g.msgs.map(m => ({ ...m, text: m.text.trim() })).filter(m => m.text) }))
+    .filter(g => g.msgs.length);
+}
+
+/** 같은 대화인지 — 다시 가져올 때 이미 있는 것은 건너뛴다 */
+export const IMPORT_VER = '가져온 버전';
+export const importKey = (it: { version: string; src?: string; msgs: QnaMsg[] }) =>
+  (it.src ?? it.version) + '|' + (it.msgs[0]?.text ?? '').replace(/\s+/g, ' ').slice(0, 120);

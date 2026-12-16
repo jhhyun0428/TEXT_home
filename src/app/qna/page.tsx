@@ -21,12 +21,15 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
 import {
   useQnaList, useQnaMeta, parseCharacters, autoTags, parseExtract, makeItem, blankItem, emptyMsg,
-  fetchFromBlog, mergeNew, type QnaItem, type QnaMsg, type QnaRole, type ParsedExtract,
+  fetchFromBlog, mergeNew, isDolqaExport, parseDolqa, importKey, IMPORT_VER, type QnaItem, type QnaMsg, type QnaRole, type ParsedExtract,
 } from '@/lib/qnaStore';
 import { useConfirmDelete } from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/Toast';
 
 type Nav = Record<string, string | number | undefined>;
+
+/* 가져온 버전에서 캐릭터 태그가 하나도 안 붙은 것 */
+const UNTAGGED = '미분류';
 
 const hrefOf = (p: Nav) => {
   const s = new URLSearchParams();
@@ -180,7 +183,10 @@ function AdminPanel({ list, setList, byVersion, versions, go }: {
   const [chars, setChars] = useState(meta.characters);
   useEffect(() => { setChars(meta.characters); }, [meta.characters]);
 
+  const [ext, setExt] = useState<{ version: string; msgs: QnaMsg[] }[] | null>(null);
   const readText = (text: string) => {
+    if (isDolqaExport(text)) { setParsed(null); setExt(parseDolqa(text)); return; }
+    setExt(null);
     const p = parseExtract(text);
     setParsed(p);
     setVerName(p.version);
@@ -207,6 +213,20 @@ function AdminPanel({ list, setList, byVersion, versions, go }: {
     setBusy('');
   };
   const existingCount = byVersion.get(verName.trim())?.length ?? 0;
+
+  /* 다른 사이트 정리본 → 「가져온 버전」 (관리자만 · 블로그 버전과 섞이지 않게). 다시 넣으면 없는 것만 */
+  const importedCount = list.filter(it => it.imported).length;
+  const doImportExt = () => {
+    if (!ext) return;
+    const rules = parseCharacters(meta.characters);
+    const have = new Set(list.filter(it => it.imported).map(importKey));
+    const add = ext.filter(g => !have.has(importKey(g)))
+      .map(g => ({ ...makeItem(IMPORT_VER, g, autoTags(g, rules)), src: g.version, visibility: 'private' as const, imported: true }));
+    setList([...list, ...add]);
+    setExt(null);
+    toast(`${add.length}개`);
+    go({ imp: 1 });
+  };
 
   const addVersionMeta = (name: string, url?: string) => {
     if (!meta.versions.some(v => v.name === name)) setMeta({ ...meta, versions: [{ name, url }, ...meta.versions] });
@@ -287,6 +307,13 @@ function AdminPanel({ list, setList, byVersion, versions, go }: {
               {existingCount ? '새 것만 추가' : '가져오기'}
             </button>
           </div>
+        </div>
+      )}
+
+      {ext && ext.length > 0 && (
+        <div className="qna-box">
+          <p><span className="qna-imp">가져온 버전</span> QnA {ext.length}</p>
+          <button type="button" className="qna-btn" onClick={doImportExt}>{importedCount ? '새 것만 추가' : '가져오기'}</button>
         </div>
       )}
 
@@ -380,19 +407,24 @@ function QnaInner() {
   const [search, setSearch] = useState('');
   const [jump, setJump] = useState('');
 
-  const v = params.get('v') ?? '';
+  /* 「가져온 버전」 — 관리자만 보는 글 하나. 그 안의 링크·이전/다음·검색은 가져온 것끼리만 오간다 */
+  const imp = params.get('imp') === '1' && isAdmin;
+  const v = imp ? IMPORT_VER : (params.get('v') ?? '');
   const tag = params.get('tag') ?? '';
   const q = params.get('q') ?? '';
   const view = params.get('view') ?? '';
   const n = parseInt(params.get('n') ?? '', 10) || 0;
+  const pool = useMemo(() => list.filter(it => !!it.imported === imp), [list, imp]);
   /* 서버 목록을 받기 전(보관본으로 그리는 동안)엔 고치지 못하게 */
   const canEdit = isAdmin && loaded;
   const editing = params.get('edit') === '1' && canEdit;
 
-  const go = useCallback((p: Nav) => {
+  /* go: 지금 보기(가져온 버전 여부)를 유지 · goOut: 일반 보기로 */
+  const goOut = useCallback((p: Nav) => {
     router.push(hrefOf(p));
     if (narrow()) setBarOpen(null);
   }, [router]);
+  const go = useCallback((p: Nav) => goOut(imp ? { imp: 1, ...p } : p), [goOut, imp]);
 
   /* 홈의 상단 메뉴·BGM 바 숨기기 — 이 페이지를 떠나면 원래대로 */
   useEffect(() => {
@@ -401,32 +433,45 @@ function QnaInner() {
   }, []);
 
   useEffect(() => { setSearch(q); }, [q]);
-  useEffect(() => { setJump(''); window.scrollTo({ top: 0 }); }, [v, tag, n, q, view]);
+  useEffect(() => { setJump(''); window.scrollTo({ top: 0 }); }, [v, tag, n, q, view, imp]);
 
   /* 버전 순서: 설정의 목록 순(위가 최신) → 목록엔 없는데 글은 있는 버전은 뒤에 */
   const byVersion = useMemo(() => {
     const m = new Map<string, QnaItem[]>();
-    for (const it of list) {
+    for (const it of pool) {
       if (!m.has(it.version)) m.set(it.version, []);
       m.get(it.version)!.push(it);
     }
     return m;
-  }, [list]);
-  const versions = useMemo(() => {
+  }, [pool]);
+  /* 일반 버전 목록 (가져온 것 제외) — 사이드바·처음 화면은 어느 보기에서든 이걸 보여 준다 */
+  const mainVersions = useMemo(() => {
     const names = meta.versions.map(x => x.name);
-    return [...names, ...[...byVersion.keys()].filter(x => !names.includes(x))];
-  }, [meta.versions, byVersion]);
+    const extra = [...new Set(list.filter(it => !it.imported).map(it => it.version))].filter(x => !names.includes(x));
+    return [...names, ...extra];
+  }, [meta.versions, list]);
+  const impCount = useMemo(() => (isAdmin ? list.filter(it => it.imported).length : 0), [list, isAdmin]);
+  const versions = imp ? (pool.length ? [IMPORT_VER] : []) : mainVersions;
   const urlOf = (ver: string) => meta.versions.find(x => x.name === ver)?.url;
   const numOf = (it: QnaItem) => (byVersion.get(it.version)?.indexOf(it) ?? -1) + 1;
 
   const tagCounts = useMemo(() => {
     const c = new Map<string, number>();
-    for (const it of list) for (const t of it.tags) c.set(t, (c.get(t) ?? 0) + 1);
+    for (const it of pool) {
+      if (!it.tags.length && imp) c.set(UNTAGGED, (c.get(UNTAGGED) ?? 0) + 1);
+      for (const t of it.tags) c.set(t, (c.get(t) ?? 0) + 1);
+    }
     return c;
-  }, [list]);
+  }, [pool, imp]);
   const charNames = useMemo(() => parseCharacters(meta.characters).map(c => c.name), [meta.characters]);
-  const allTags = useMemo(() => [...charNames, ...[...tagCounts.keys()].filter(t => !charNames.includes(t))], [charNames, tagCounts]);
-  const tagged = useMemo(() => (tag ? versions.flatMap(ver => (byVersion.get(ver) ?? []).filter(it => it.tags.includes(tag))) : []), [tag, versions, byVersion]);
+  const allTags = useMemo(() => {
+    const rest = [...tagCounts.keys()].filter(t => !charNames.includes(t) && t !== UNTAGGED);
+    return [...charNames, ...rest, ...(tagCounts.has(UNTAGGED) ? [UNTAGGED] : [])];
+  }, [charNames, tagCounts]);
+  const hasTag = (it: QnaItem, t: string) => (t === UNTAGGED ? !it.tags.length : it.tags.includes(t));
+  const tagged = useMemo(() => (tag ? versions.flatMap(ver => (byVersion.get(ver) ?? []).filter(it => hasTag(it, tag))) : []),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tag, versions, byVersion]);
 
   /* 지금 화면이 QnA 한 장이면: 무엇을 보여 주고, 이전/다음은 어디로 */
   const seq = tag ? tagged : (byVersion.get(v) ?? []);
@@ -447,8 +492,9 @@ function QnaInner() {
 
   /* ---- 관리자 동작 (한 QnA) ---- */
   const replace = (next: QnaItem) => setList(list.map(it => (it.id === next.id ? next : it)));
+  const blank = (ver: string): QnaItem => (imp ? { ...blankItem(ver), visibility: 'private', imported: true } : blankItem(ver));
   const addAfter = (it: QnaItem) => {
-    const item = blankItem(it.version);
+    const item = blank(it.version);
     const next = [...list];
     next.splice(list.indexOf(it) + 1, 0, item);
     setList(next);
@@ -464,7 +510,10 @@ function QnaInner() {
   let body: React.ReactNode = null;
   let caption: { label: string; pos?: number; total: number } | null = null;
   const link = (p: Nav, label: React.ReactNode, cls?: string) => (
-    <a href={hrefOf(p)} className={cls} onClick={e => { e.preventDefault(); go(p); }}>{label}</a>
+    <a href={hrefOf(imp ? { imp: 1, ...p } : p)} className={cls} onClick={e => { e.preventDefault(); go(p); }}>{label}</a>
+  );
+  const outLink = (p: Nav, label: React.ReactNode, cls?: string) => (
+    <a href={hrefOf(p)} className={cls} onClick={e => { e.preventDefault(); goOut(p); }}>{label}</a>
   );
   const tagLinks = (tags: string[]) => tags.length > 0 && (
     <span className="qna-tags">{tags.map(t => <React.Fragment key={t}>{link({ tag: t }, t, 'qna-tag')}</React.Fragment>)}</span>
@@ -502,7 +551,7 @@ function QnaInner() {
         <h1>{q}</h1>
         {hits.map(h => (
           <div className="qna-result" key={h.it.id}>
-            {link({ v: h.it.version, n: h.i + 1 }, <><span className="qna-ver">{h.it.version}</span> QnA {h.i + 1}</>)}
+            {link({ v: h.it.version, n: h.i + 1 }, <><span className="qna-ver">{h.it.src ?? h.it.version}</span> QnA {h.i + 1}</>)}
             <div className="qna-snip">{h.before}<mark>{h.hit}</mark>{h.after}</div>
           </div>
         ))}
@@ -513,7 +562,9 @@ function QnaInner() {
     caption = { label: tag || v, pos: n, total: seq.length };
     body = (
       <>
-        <div className="qna-from">{link({ v: current.version }, current.version, 'qna-ver')}</div>
+        <div className="qna-from">{imp
+          ? <>{link({}, IMPORT_VER, 'qna-imp')}{current.src && <span className="qna-ver">{current.src}</span>}</>
+          : link({ v: current.version }, current.version, 'qna-ver')}</div>
         <h1>QnA {num}</h1>
         {editing ? (
           <ItemEditor key={current.id} item={current}
@@ -548,15 +599,27 @@ function QnaInner() {
       <>
         <h1>{tag}</h1>
         {tagged.map((it, i) => {
-          const head = it.version !== lastVer ? <h2>{it.version}</h2> : null;
-          lastVer = it.version;
+          const from = it.src ?? it.version;
+          const head = from !== lastVer ? <h2>{from}</h2> : null;
+          lastVer = from;
           return (
             <React.Fragment key={it.id}>
               {head}
-              <div className="qna-toc-row">{link({ tag, n: i + 1 }, <><span className="qna-ver">{it.version}</span> QnA {numOf(it)}</>)}{tagLinks(it.tags)}</div>
+              <div className="qna-toc-row">{link({ tag, n: i + 1 }, <><span className="qna-ver">{it.src ?? it.version}</span> QnA {numOf(it)}</>)}{tagLinks(it.tags)}</div>
             </React.Fragment>
           );
         })}
+      </>
+    );
+  } else if (imp) {
+    caption = { label: IMPORT_VER, total: pool.length };
+    body = (
+      <>
+        <h1>{IMPORT_VER} <span className="qna-muted">{pool.length}</span></h1>
+        <h2>캐릭터별 보기</h2>
+        <ul className="qna-toc qna-cols">
+          {allTags.filter(t => tagCounts.get(t)).map(t => <li key={t}>{link({ tag: t }, t)} <span className="qna-muted">{tagCounts.get(t)}</span></li>)}
+        </ul>
       </>
     );
   } else if (v) {
@@ -573,7 +636,7 @@ function QnaInner() {
         {canEdit && (
           <div className="qna-admin-bar">
             <button type="button" className="qna-btn ghost" onClick={() => {
-              setList([...list, blankItem(v)]);
+              setList([...list, blank(v)]);
               go({ v, n: items.length + 1, edit: 1 });
             }}>+ 새 QnA</button>
           </div>
@@ -584,10 +647,13 @@ function QnaInner() {
     body = (
       <>
         <h1>QnA</h1>
-        {versions.length > 0 && (
+        {(versions.length > 0 || impCount > 0) && (
           <>
             <h2>버전</h2>
-            <ul className="qna-toc">{versions.map(ver => <li key={ver}>{link({ v: ver }, ver)} <span className="qna-muted">{byVersion.get(ver)?.length ?? 0}</span></li>)}</ul>
+            <ul className="qna-toc">
+              {versions.map(ver => <li key={ver}>{link({ v: ver }, ver)} <span className="qna-muted">{byVersion.get(ver)?.length ?? 0}</span></li>)}
+              {impCount > 0 && <li>{outLink({ imp: 1 }, IMPORT_VER, 'qna-imp')} <span className="qna-muted">{impCount}</span></li>}
+            </ul>
           </>
         )}
         {allTags.some(t => tagCounts.get(t)) && (
@@ -608,13 +674,13 @@ function QnaInner() {
             <button type="button" title="뒤로" onClick={() => router.back()}>↶</button>
             <button type="button" title="앞으로" onClick={() => router.forward()}>↷</button>
             <div className="qna-tray-title">
-              {link({}, 'QnA')}
+              {outLink({}, 'QnA')}
               {caption && <span>{caption.label}{caption.pos ? ` ${caption.pos} / ${caption.total}` : ''}</span>}
             </div>
             <button type="button" className="qna-toggle" title="사이드바" onClick={() => setBarOpen(o => !(o ?? !narrow()))}>≡</button>
           </div>
           <div className="qna-bar-body">
-            <div className="qna-title">{link({}, 'QnA')}</div>
+            <div className="qna-title">{outLink({}, 'QnA')}</div>
             {caption && (
               <div className="qna-caption">
                 <b>{caption.label}</b> {caption.pos ? `${caption.pos} / ${caption.total}` : caption.total}
@@ -631,20 +697,21 @@ function QnaInner() {
             <form onSubmit={e => { e.preventDefault(); if (search.trim()) go({ q: search.trim() }); }}>
               <input className="qna-search" type="search" value={search} placeholder="검색" onChange={e => setSearch(e.target.value)} />
             </form>
-            {versions.length > 0 && (
+            {(mainVersions.length > 0 || impCount > 0) && (
               <ul className="qna-menu">
-                {versions.map(ver => <li key={ver}>{link({ v: ver }, ver, ver === v && !tag ? 'on' : '')}</li>)}
+                {mainVersions.map(ver => <li key={ver}>{outLink({ v: ver }, ver, !imp && ver === v && !tag ? 'on' : '')}</li>)}
+                {impCount > 0 && <li>{outLink({ imp: 1 }, IMPORT_VER, imp && !tag && !q && !view ? 'on' : '')}</li>}
               </ul>
             )}
             <ul className="qna-menu">
               <li>{link({ view: 'tags' }, '캐릭터별 보기', view === 'tags' || tag ? 'on' : '')}</li>
-              <li>{link({}, '처음으로')}</li>
-              {isAdmin && <li>{link({ view: 'admin' }, '관리', view === 'admin' ? 'on' : '')}</li>}
+              <li>{outLink({}, '처음으로')}</li>
+              {isAdmin && <li>{outLink({ view: 'admin' }, '관리', view === 'admin' ? 'on' : '')}</li>}
             </ul>
             <LoginBox />
           </div>
         </aside>
-        <div className="qna-passage" key={`${v}|${tag}|${n}|${q}|${view}|${editing}`}>{body}</div>
+        <div className="qna-passage" key={`${imp}|${v}|${tag}|${n}|${q}|${view}|${editing}`}>{imp && !current && (tag || q || view) && <span className="qna-imp qna-imp-top">{IMPORT_VER}</span>}{body}</div>
       </div>
       {confirm.element}
     </section>
